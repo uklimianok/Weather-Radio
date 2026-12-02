@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.env
+*.log
+coverage/
+
+# Your own music never goes into git (size + copyright). Only the readme stays.
+music/**
+!music/README.md
