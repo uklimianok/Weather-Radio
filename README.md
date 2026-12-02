@@ -17,7 +17,7 @@ You need **Node.js 24 LTS** (22.18+ works) and **Docker Desktop**, which runs th
 ```powershell
 npm install
 Copy-Item .env.example .env        # macOS/Linux: cp .env.example .env
-docker compose up -d               # starts PostgreSQL
+docker compose up -d               # starts PostgreSQL on port 5433
 npm run build                      # builds the web page
 npm start                          # → http://localhost:3000
 ```
@@ -30,8 +30,12 @@ The radio is silent until you add music (next section).
 **While developing**, use `npm run dev` instead of build + start. It runs the server with auto-restart and
 the page on http://localhost:5173 with instant reload.
 
-**No Docker?** Install PostgreSQL for Windows, create a user `radio` (password `radio`) and the databases
-`weather_radio` and `weather_radio_test`, or change `DATABASE_URL` in `.env`.
+**Why port 5433?** If PostgreSQL is already installed on your computer, it uses the standard port 5432.
+Our Docker database uses 5433, so the two never get in each other's way.
+
+**No Docker?** Use your installed PostgreSQL instead: create a user `radio` (password `radio`) and the
+databases `weather_radio` and `weather_radio_test`, then set the port in `DATABASE_URL` in `.env` to 5432
+(and set `TEST_DATABASE_URL` the same way for the tests).
 
 ## Adding your music
 

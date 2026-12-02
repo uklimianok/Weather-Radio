@@ -7,7 +7,9 @@ services:
       POSTGRES_PASSWORD: radio
       POSTGRES_DB: weather_radio
     ports:
-      - "5432:5432"
+      # 5433 on your computer, so it never clashes with a PostgreSQL you may
+      # already have installed (that one usually uses 5432).
+      - "5433:5432"
     volumes:
       - db-data:/var/lib/postgresql/data
       - ./docker/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro

@@ -14,7 +14,7 @@ import { migrate } from '../../src/server/db/migrate.ts';
 import type { ChatMessage, ClientToServerEvents, PublicUser, Role, ServerToClientEvents } from '../../src/shared/types.ts';
 
 export const TEST_DATABASE_URL =
-  process.env.TEST_DATABASE_URL ?? 'postgres://radio:radio@localhost:5432/weather_radio_test';
+  process.env.TEST_DATABASE_URL ?? 'postgres://radio:radio@localhost:5433/weather_radio_test';
 
 export type TestSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
