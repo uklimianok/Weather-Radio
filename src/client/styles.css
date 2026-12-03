@@ -108,7 +108,7 @@ textarea {
 }
 
 .app {
-  max-width: 1240px;
+  max-width: 1360px;
   margin: 0 auto;
   padding: 18px clamp(12px, 3vw, 28px) 24px;
   display: flex;
@@ -281,7 +281,9 @@ textarea {
 /* ------------------------------------------------------------ header */
 .topbar {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  /* minmax(0, 1fr): the middle column may shrink below its content's size,
+     so the weather bar gives way instead of sliding over its neighbours */
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 20px;
 }
@@ -318,7 +320,7 @@ textarea {
   justify-self: center;
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 14px;
   padding: 8px 18px 8px 8px;
   border-radius: 999px;
   background: var(--card);
@@ -326,6 +328,8 @@ textarea {
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   min-width: 0;
+  max-width: 100%;
+  overflow: hidden; /* header.ts hides the least important details until it fits */
 }
 .city {
   display: flex;
@@ -336,7 +340,7 @@ textarea {
   background: var(--field);
 }
 .city__input {
-  width: 130px;
+  width: 110px;
   border: 0;
   background: transparent;
   outline: none;
@@ -345,7 +349,7 @@ textarea {
 .weather {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
 }
 .weather__icon {
@@ -363,7 +367,7 @@ textarea {
 }
 .weather__details {
   display: flex;
-  gap: 14px;
+  gap: 12px;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -382,16 +386,29 @@ textarea {
   align-items: center;
   gap: 8px;
   justify-self: end;
+  min-width: 0;
 }
 .account__user {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  max-width: 300px; /* long names end with "…"; hover shows the full name */
   font-weight: 650;
   padding: 6px 12px;
   border-radius: 999px;
   background: var(--card);
   border: 1px solid var(--card-border);
+}
+.account__login {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.account__user .badge,
+.account__user .icon {
+  flex: none;
 }
 
 /* ------------------------------------------------------------ layout */
@@ -659,10 +676,12 @@ textarea {
   content: '🎧 ';
 }
 .station--suggested::after {
-  content: 'weather';
+  content: attr(data-badge); /* "weather", in the page language */
+  /* top-center: between the icon and the listener count, so long names never collide */
   position: absolute;
-  bottom: 10px;
-  right: 10px;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
   font-size: 0.65rem;
   text-transform: uppercase;
   letter-spacing: 0.08em;
@@ -674,19 +693,105 @@ textarea {
 .chat {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
   min-height: 520px;
   max-height: calc(100vh - 190px);
+  container-type: inline-size; /* lets the tabs react to the chat's own width */
 }
+
+/* rooms: one tab per station, 3 × 2 like the station buttons */
+.tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: rgb(255 255 255 / 0.06);
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s,
+    border-color 0.15s;
+}
+.tab:hover {
+  background: rgb(255 255 255 / 0.12);
+  color: var(--text);
+}
+.tab--active {
+  color: var(--text);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.tab__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* the dot: new messages in a room you are not looking at (red = a reply to you) */
+.tab--unread::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 0 var(--accent);
+  animation: dot-pulse 1.8s ease-out infinite;
+}
+.tab--mention::after {
+  background: var(--danger);
+  box-shadow: 0 0 0 0 var(--danger);
+}
+@keyframes dot-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 0%, transparent);
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.25);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+/* A narrow chat (phone, small window): one row of full-name tabs to swipe. */
+@container (max-width: 460px) {
+  .tabs {
+    display: flex;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .tab {
+    flex: none;
+  }
+}
+
+/* ---- messages: compact, grouped by author */
 .messages {
   list-style: none;
   margin: 0;
-  padding: 0 4px 0 0;
+  padding: 10px 4px 0 0; /* room for the hover buttons of the top message */
   flex: 1;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 2px;
   scrollbar-width: thin;
 }
 .messages__empty {
@@ -694,10 +799,19 @@ textarea {
   color: var(--muted);
 }
 .msg {
-  padding: 9px 12px;
-  border-radius: 14px;
+  position: relative;
+  padding: 4px 10px 5px;
+  margin-top: 6px;
+  border-radius: 12px;
   background: rgb(255 255 255 / 0.07);
   max-width: 92%;
+  align-self: flex-start;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+.msg--cont {
+  margin-top: 0;
+  padding-top: 3px;
 }
 .msg--mine {
   align-self: flex-end;
@@ -707,13 +821,27 @@ textarea {
   align-self: center;
   text-align: center;
   background: rgb(147 197 253 / 0.12);
-  font-size: 0.88rem;
+  font-size: 0.8rem;
+}
+/* someone answered one of your messages */
+.msg--to-me {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.msg--flash {
+  animation: flash 1.6s ease-out;
+}
+@keyframes flash {
+  0%,
+  30% {
+    background: color-mix(in srgb, var(--accent) 45%, transparent);
+  }
 }
 .msg__meta {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 0.78rem;
+  gap: 6px;
+  font-size: 0.72rem;
+  padding-right: 4px;
 }
 .msg__author {
   font-weight: 700;
@@ -721,46 +849,192 @@ textarea {
 .msg__meta time {
   color: var(--muted);
 }
+.msg--system .msg__meta {
+  justify-content: center;
+}
+/* reply / delete / ban appear on hover, floating over the corner */
 .msg__actions {
-  margin-left: auto;
+  position: absolute;
+  top: -10px;
+  right: 6px;
   display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--sky-3) 85%, white 8%);
+  border: 1px solid var(--card-border);
   opacity: 0;
+  pointer-events: none;
   transition: opacity 0.15s;
+  z-index: 1;
 }
 .msg:hover .msg__actions,
 .msg:focus-within .msg__actions {
   opacity: 1;
+  pointer-events: auto;
+}
+/* phones have no hover: keep the buttons visible there */
+@media (hover: none) {
+  .msg__actions {
+    position: static;
+    float: right;
+    opacity: 1;
+    pointer-events: auto;
+    background: none;
+    border: 0;
+    margin: -2px -6px 0 4px;
+  }
+}
+.msg__quote {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  margin: 2px 0;
+  padding: 2px 8px;
+  border: 0;
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  background: rgb(0 0 0 / 0.18);
+  color: var(--muted);
+  font-size: 0.78rem;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.msg__quote b {
+  color: var(--text);
+  flex: none;
 }
 .msg__text {
-  margin: 2px 0 0;
+  margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.icon--xs {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
 
+/* ---- BB-code formatting (fixed classes only — see lib/bbcode-dom.ts) */
+.fmt-u {
+  text-decoration: underline;
+}
+.fmt-color--red {
+  color: #ff7b7b;
+}
+.fmt-color--orange {
+  color: #ffad5c;
+}
+.fmt-color--yellow {
+  color: #ffe066;
+}
+.fmt-color--green {
+  color: #7ee787;
+}
+.fmt-color--cyan {
+  color: #67e8f9;
+}
+.fmt-color--blue {
+  color: #8ab4ff;
+}
+.fmt-color--purple {
+  color: #c4a1ff;
+}
+.fmt-color--pink {
+  color: #ff9ad5;
+}
+.fmt-rainbow {
+  background: linear-gradient(90deg, #ff7b7b, #ffad5c, #ffe066, #7ee787, #67e8f9, #8ab4ff, #c4a1ff, #ff7b7b);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: rainbow 3s linear infinite;
+}
+@keyframes rainbow {
+  to {
+    background-position: 200% 0;
+  }
+}
+.fmt-glow {
+  animation: glow 1.8s ease-in-out infinite alternate;
+}
+@keyframes glow {
+  from {
+    text-shadow: 0 0 2px currentColor;
+  }
+  to {
+    text-shadow:
+      0 0 8px currentColor,
+      0 0 16px var(--accent);
+  }
+}
+.fmt-shake {
+  display: inline-block;
+  animation: shake 0.6s ease-in-out infinite;
+}
+@keyframes shake {
+  0%,
+  100% {
+    transform: translate(0, 0) rotate(0);
+  }
+  25% {
+    transform: translate(-1px, 1px) rotate(-2deg);
+  }
+  75% {
+    transform: translate(1px, -1px) rotate(2deg);
+  }
+}
+.fmt-spoiler {
+  border-radius: 4px;
+  background: rgb(255 255 255 / 0.28);
+  color: transparent;
+  cursor: pointer;
+  transition: color 0.2s;
+}
+.fmt-spoiler * {
+  color: transparent !important;
+  animation: none !important;
+  text-shadow: none !important;
+}
+.fmt-spoiler--open,
+.fmt-spoiler--open * {
+  color: inherit !important;
+  background: rgb(255 255 255 / 0.08);
+  cursor: auto;
+}
+
+/* ---- composer */
 .composer {
   display: flex;
-  gap: 10px;
+  flex-direction: column;
+  gap: 4px;
+}
+.composer__row {
+  display: flex;
+  gap: 8px;
   align-items: flex-end;
 }
 .composer textarea {
   flex: 1;
   resize: none;
   border: 1px solid var(--card-border);
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--field);
-  padding: 10px 12px;
+  padding: 7px 10px;
   outline: none;
+  line-height: 1.4;
+  overflow-y: auto;
 }
 .composer textarea:focus {
   border-color: var(--accent);
 }
-.composer__side {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-}
 .composer__count {
+  margin-left: auto;
   font-size: 0.7rem;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -769,12 +1043,156 @@ textarea {
   color: var(--danger);
 }
 .composer--guest {
+  flex-direction: row;
   justify-content: space-between;
   align-items: center;
-  padding: 10px 12px;
-  border-radius: 14px;
+  padding: 8px 12px;
+  border-radius: 12px;
   background: var(--field);
   color: var(--muted);
+}
+.preview {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px dashed var(--card-border);
+  font-size: 0.88rem;
+  max-height: 70px;
+  overflow-y: auto;
+}
+.preview__label {
+  flex: none;
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+.preview__body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.reply-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px 3px 10px;
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  background: rgb(0 0 0 / 0.18);
+  font-size: 0.8rem;
+}
+.reply-bar__text {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* ---- formatting toolbar */
+.toolbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.tool {
+  display: inline-grid;
+  place-items: center;
+  min-width: 28px;
+  height: 26px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.tool:hover {
+  background: rgb(255 255 255 / 0.12);
+  color: var(--text);
+}
+.toolbar--basic .tool--fmt {
+  display: none; /* regular users: smileys only */
+}
+.tool--b {
+  font-weight: 800;
+}
+.tool--i {
+  font-style: italic;
+  font-family: Georgia, serif;
+}
+.tool--u {
+  text-decoration: underline;
+}
+.tool--s {
+  text-decoration: line-through;
+}
+.popover {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  z-index: 20;
+  padding: 8px;
+  border-radius: 12px;
+  border: 1px solid var(--card-border);
+  background: color-mix(in srgb, var(--sky-3) 92%, white 6%);
+  box-shadow: var(--shadow);
+}
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(4, 26px);
+  gap: 6px;
+}
+.swatch {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid rgb(255 255 255 / 0.25);
+  background: currentColor;
+  cursor: pointer;
+}
+.swatch:hover {
+  border-color: white;
+}
+.effects {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 120px;
+}
+.effect {
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  font-weight: 700;
+  cursor: pointer;
+}
+.effect:hover {
+  background: rgb(255 255 255 / 0.12);
+}
+.smileys {
+  display: grid;
+  grid-template-columns: repeat(8, 32px);
+  gap: 2px;
+}
+.smiley {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 1.2rem;
+  cursor: pointer;
+}
+.smiley:hover {
+  background: rgb(255 255 255 / 0.12);
 }
 
 /* ------------------------------------------------------------ footer */
@@ -850,7 +1268,8 @@ textarea {
   font-weight: 600;
 }
 .field input,
-.field select {
+.field select,
+.field textarea {
   padding: 10px 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--card-border);
@@ -861,7 +1280,8 @@ textarea {
   background: #1d2238;
 }
 .field input:focus,
-.field select:focus {
+.field select:focus,
+.field textarea:focus {
   border-color: var(--accent);
 }
 .field input:user-invalid {
@@ -880,6 +1300,65 @@ textarea {
   color: var(--muted);
 }
 
+.social {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.social__divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.social__divider::before,
+.social__divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--card-border);
+}
+.social__buttons {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  gap: 8px;
+}
+.btn--social {
+  justify-content: center;
+  text-decoration: none;
+  color: var(--text);
+}
+.accounts {
+  margin-top: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.accounts h3 {
+  font-size: 0.82rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.account-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: rgb(255 255 255 / 0.06);
+}
+.account-row a {
+  text-decoration: none;
+  color: var(--text);
+}
+.account-row__ok {
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 0.88rem;
+}
 .stats {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -997,7 +1476,38 @@ textarea {
   }
 }
 @media (max-width: 520px) {
+  /* footer buttons: icons only (their titles still say what they are) */
+  .footer__label {
+    display: none;
+  }
   .brand__tag {
+    display: none;
+  }
+  /* phones: logo + title + account box must share one narrow row */
+  .topbar {
+    gap: 10px;
+  }
+  .brand {
+    min-width: 0;
+    gap: 8px;
+  }
+  .brand > div {
+    min-width: 0;
+  }
+  .brand__logo {
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
+  }
+  .brand__name {
+    font-size: 1.05rem;
+    line-height: 1.1; /* "Weather / Radio" on two lines when space is short */
+  }
+  .account__user {
+    max-width: 190px;
+    padding: 5px 10px;
+  }
+  .account__user > .icon {
     display: none;
   }
   .stations {
@@ -1117,6 +1627,9 @@ textarea {
   .footer__time {
     font-size: 1rem;
   }
+  .tab {
+    padding: 5px 8px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1126,4 +1639,24 @@ textarea {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* ---------------------------------------------------------------- feedback */
+.field__hint {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.dialog--feedback {
+  width: min(480px, calc(100vw - 32px));
+}
+.feedback__intro {
+  margin: 0;
+}
+.feedback__text {
+  resize: vertical;
+  min-height: 5.5rem;
+  font: inherit;
+}
+.feedback__count {
+  align-self: flex-end;
 }

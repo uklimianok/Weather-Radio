@@ -50,10 +50,10 @@ export function registerSocketHandlers(
       reply({ ok: true });
     } catch (err) {
       if (err instanceof AppError) {
-        reply({ ok: false, error: err.message });
+        reply({ ok: false, ...err.toJSON() });
       } else {
         app.log.error({ err, socket: socket.id }, 'Socket handler failed');
-        reply({ ok: false, error: 'Something went wrong on the server' });
+        reply({ ok: false, ...new AppError(500, 'err.server').toJSON() });
       }
     }
   }
@@ -91,9 +91,11 @@ export function registerSocketHandlers(
       broadcastListeners();
     });
 
-    socket.on('chat:send', (text, ack) =>
+    // Every browser gets the messages of all rooms (they are small), so the
+    // tabs can show unread counters. The message itself says its room.
+    socket.on('chat:send', (input, ack) =>
       handle(socket, ack, async () => {
-        io.emit('chat:message', await chat.send(socket.data.user, text));
+        io.emit('chat:message', await chat.send(socket.data.user, input));
       }),
     );
 
@@ -107,13 +109,13 @@ export function registerSocketHandlers(
       handle(socket, ack, async () => {
         const { target, notice } = await chat.ban(socket.data.user, input);
         io.emit('chat:message', notice);
-        io.to(userRoom(target.id)).emit('notice', 'You have been banned from the chat. See the chat for the reason.');
+        io.to(userRoom(target.id)).emit('notice', 'notice.banned');
       }),
     );
 
-    socket.on('mod:unban', (userId, ack) =>
+    socket.on('mod:unban', (input, ack) =>
       handle(socket, ack, async () => {
-        const { notice } = await chat.unban(socket.data.user, userId);
+        const { notice } = await chat.unban(socket.data.user, input);
         io.emit('chat:message', notice);
       }),
     );

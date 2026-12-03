@@ -2,8 +2,9 @@ import type { Db } from '../../db/pool.ts';
 import type { PublicUser, Role } from '../../../shared/types.ts';
 
 export interface UserRow extends PublicUser {
-  email: string;
-  passwordHash: string;
+  email: string | null;
+  /** null for accounts created with Google / X / Telegram */
+  passwordHash: string | null;
 }
 
 const COLUMNS = `id::int AS id, login, email, role, password_hash AS "passwordHash"`;
@@ -39,7 +40,7 @@ export class UsersRepository {
     return (rowCount ?? 0) > 0;
   }
 
-  async create(input: { login: string; email: string; passwordHash: string }): Promise<PublicUser> {
+  async create(input: { login: string; email: string | null; passwordHash: string | null }): Promise<PublicUser> {
     const { rows } = await this.db.query<PublicUser>(
       `INSERT INTO users (login, email, password_hash) VALUES ($1, $2, $3)
        RETURNING id::int AS id, login, role`,

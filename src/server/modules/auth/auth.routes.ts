@@ -12,16 +12,20 @@ export function readSessionToken(app: FastifyInstance, cookieHeader: string | un
   return unsigned.valid && unsigned.value ? unsigned.value : undefined;
 }
 
+/** The login cookie — the same for password and Google/X/Telegram sign-in. */
+export function setSessionCookie(reply: FastifyReply, result: LoginResult, secure: boolean): void {
+  reply.setCookie(SESSION_COOKIE, result.token, {
+    path: '/',
+    httpOnly: true, // JavaScript in the page can never read it (protects against XSS theft)
+    sameSite: 'lax', // not sent on cross-site POSTs (protects against CSRF)
+    secure,
+    signed: true,
+    expires: result.expiresAt,
+  });
+}
+
 export function authRoutes(app: FastifyInstance, auth: AuthService, opts: { secureCookies: boolean; attemptsPerMinute: number }) {
-  const setSessionCookie = (reply: FastifyReply, result: LoginResult) =>
-    reply.setCookie(SESSION_COOKIE, result.token, {
-      path: '/',
-      httpOnly: true, // JavaScript in the page can never read it (protects against XSS theft)
-      sameSite: 'lax', // not sent on cross-site POSTs (protects against CSRF)
-      secure: opts.secureCookies,
-      signed: true,
-      expires: result.expiresAt,
-    });
+  const setCookie = (reply: FastifyReply, result: LoginResult) => setSessionCookie(reply, result, opts.secureCookies);
 
   const tokenOf = (req: FastifyRequest) => readSessionToken(app, req.headers.cookie);
 
@@ -30,13 +34,13 @@ export function authRoutes(app: FastifyInstance, auth: AuthService, opts: { secu
 
   app.post('/api/auth/register', limited, async (req, reply) => {
     const result = await auth.register(req.body);
-    setSessionCookie(reply, result);
+    setCookie(reply, result);
     return reply.code(201).send({ user: result.user });
   });
 
   app.post('/api/auth/login', limited, async (req, reply) => {
     const result = await auth.login(req.body);
-    setSessionCookie(reply, result);
+    setCookie(reply, result);
     return { user: result.user };
   });
 

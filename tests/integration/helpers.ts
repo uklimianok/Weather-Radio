@@ -11,7 +11,7 @@ import { buildApp, type App } from '../../src/server/app.ts';
 import { loadConfig } from '../../src/server/config.ts';
 import { createPool } from '../../src/server/db/pool.ts';
 import { migrate } from '../../src/server/db/migrate.ts';
-import type { ChatMessage, ClientToServerEvents, PublicUser, Role, ServerToClientEvents } from '../../src/shared/types.ts';
+import type { ChatHistory, ClientToServerEvents, PublicUser, Role, ServerToClientEvents } from '../../src/shared/types.ts';
 
 export const TEST_DATABASE_URL =
   process.env.TEST_DATABASE_URL ?? 'postgres://radio:radio@localhost:5433/weather_radio_test';
@@ -58,7 +58,16 @@ export interface Running {
   close: () => Promise<void>;
 }
 
-export async function startApp(opts: { musicDir?: string; startRadio?: boolean; authAttemptsPerMinute?: number } = {}): Promise<Running> {
+export async function startApp(
+  opts: {
+    musicDir?: string;
+    startRadio?: boolean;
+    authAttemptsPerMinute?: number;
+    env?: Record<string, string>;
+    socialFetch?: typeof fetch;
+    mailer?: import('../../src/server/modules/feedback/mailer.ts').Mailer | null;
+  } = {},
+): Promise<Running> {
   const musicDir = opts.musicDir ?? (await makeTempMusicDir());
   const config = loadConfig({
     NODE_ENV: 'test',
@@ -66,9 +75,14 @@ export async function startApp(opts: { musicDir?: string; startRadio?: boolean; 
     COOKIE_SECRET: 'test-secret-test-secret-test-secret-123',
     MUSIC_DIR: musicDir,
     WEATHER_PROVIDER: 'fake',
+    ...opts.env,
   });
   // tests register many users quickly, so the brute-force limit is raised unless a test sets it
-  const app = await buildApp(config, { authAttemptsPerMinute: opts.authAttemptsPerMinute ?? 1000 });
+  const app = await buildApp(config, {
+    authAttemptsPerMinute: opts.authAttemptsPerMinute ?? 1000,
+    ...(opts.socialFetch ? { socialFetch: opts.socialFetch } : {}),
+    mailer: opts.mailer ?? null,
+  });
   if (opts.startRadio) await app.radio.start();
   await app.http.listen({ port: 0, host: '127.0.0.1' });
   const { port } = app.http.server.address() as AddressInfo;
@@ -102,13 +116,13 @@ export async function setRole(login: string, role: Role): Promise<void> {
 }
 
 /** Connects like a browser would: the session cookie goes in the handshake. */
-export async function connect(url: string, cookie?: string): Promise<{ socket: TestSocket; history: ChatMessage[] }> {
+export async function connect(url: string, cookie?: string): Promise<{ socket: TestSocket; history: ChatHistory }> {
   const socket: TestSocket = ioClient(url, {
     transports: ['websocket'],
     extraHeaders: cookie ? { cookie } : {},
     forceNew: true,
   });
-  const history = await new Promise<ChatMessage[]>((resolve, reject) => {
+  const history = await new Promise<ChatHistory>((resolve, reject) => {
     socket.once('chat:history', resolve);
     socket.once('connect_error', reject);
   });

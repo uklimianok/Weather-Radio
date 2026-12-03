@@ -27,15 +27,15 @@ export function apiRoutes(
 
   app.get('/api/weather', async (req) => {
     const parsed = weatherQuerySchema.safeParse(req.query);
-    if (!parsed.success) throw badRequest('Give ?city=… or ?lat=…&lon=…');
+    if (!parsed.success) throw badRequest('err.weatherQuery');
     const q = parsed.data;
     const report = await deps.weather.get('city' in q ? { city: q.city } : { latitude: q.lat, longitude: q.lon });
-    if (!report) throw notFound('City not found');
+    if (!report) throw notFound('err.cityNotFound');
     return report;
   });
 
   app.get<{ Params: { id: string } }>('/api/stations/:id/history', async (req) => {
-    if (!isStationId(req.params.id)) throw notFound('Unknown station');
+    if (!isStationId(req.params.id)) throw notFound('err.unknownStation');
     return deps.radio.history(req.params.id);
   });
 
@@ -48,7 +48,7 @@ export function apiRoutes(
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) throw notFound();
     const filePath = await deps.tracks.filePath(id);
-    if (!filePath) throw notFound('Track not found');
+    if (!filePath) throw notFound('err.trackNotFound');
     return reply.sendFile(filePath, deps.musicDir, { maxAge: '1d', cacheControl: true });
   });
 }

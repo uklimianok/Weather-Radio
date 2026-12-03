@@ -1,6 +1,8 @@
 // The six weather stations. Shared by the server and the browser,
 // so both always agree on ids, order and the weather → station rule.
 
+import { translate } from './i18n/index.ts';
+
 export const STATIONS = [
   { id: 'sun', title: 'Sunny day', emoji: '☀️' },
   { id: 'clouds-day', title: 'Cloudy day', emoji: '⛅' },
@@ -36,18 +38,27 @@ export function stationForWeather(code: number, isDay: boolean): StationId {
   return isDay ? 'clouds-day' : 'clouds-night';
 }
 
-/** Human-readable text for a WMO weather code. */
+export type WeatherKind =
+  | 'clear' | 'mostlyClear' | 'partlyCloudy' | 'overcast' | 'fog' | 'drizzle'
+  | 'rain' | 'snow' | 'showers' | 'snowShowers' | 'thunderstorm' | 'unknown';
+
+/** The kind of weather for a WMO code; the browser shows it as the key "wx.<kind>". */
+export function weatherKind(code: number): WeatherKind {
+  if (code === 0) return 'clear';
+  if (code === 1) return 'mostlyClear';
+  if (code === 2) return 'partlyCloudy';
+  if (code === 3) return 'overcast';
+  if (code === 45 || code === 48) return 'fog';
+  if (code >= 51 && code <= 57) return 'drizzle';
+  if (code >= 61 && code <= 67) return 'rain';
+  if (code >= 71 && code <= 77) return 'snow';
+  if (code >= 80 && code <= 82) return 'showers';
+  if (code === 85 || code === 86) return 'snowShowers';
+  if (code >= 95) return 'thunderstorm';
+  return 'unknown';
+}
+
+/** English text for a WMO weather code (the API sends it; the browser translates by code). */
 export function describeWeather(code: number): string {
-  if (code === 0) return 'Clear sky';
-  if (code === 1) return 'Mostly clear';
-  if (code === 2) return 'Partly cloudy';
-  if (code === 3) return 'Overcast';
-  if (code === 45 || code === 48) return 'Fog';
-  if (code >= 51 && code <= 57) return 'Drizzle';
-  if (code >= 61 && code <= 67) return 'Rain';
-  if (code >= 71 && code <= 77) return 'Snow';
-  if (code >= 80 && code <= 82) return 'Rain showers';
-  if (code === 85 || code === 86) return 'Snow showers';
-  if (code >= 95) return 'Thunderstorm';
-  return 'Unknown';
+  return translate('en', `wx.${weatherKind(code)}`);
 }

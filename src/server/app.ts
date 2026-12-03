@@ -14,9 +14,13 @@ import type { Config } from './config.ts';
 import { createPool, type Db } from './db/pool.ts';
 import { AppError } from './errors.ts';
 import { apiRoutes } from './http/routes.ts';
-import { authRoutes } from './modules/auth/auth.routes.ts';
+import { authRoutes, readSessionToken } from './modules/auth/auth.routes.ts';
 import { AuthService } from './modules/auth/auth.service.ts';
 import { SessionsRepository } from './modules/auth/sessions.repository.ts';
+import { IdentitiesRepository } from './modules/auth/social/identities.repository.ts';
+import { configuredProviders } from './modules/auth/social/providers.ts';
+import { socialRoutes } from './modules/auth/social/social.routes.ts';
+import { SocialAuthService } from './modules/auth/social/social.service.ts';
 import { BansRepository } from './modules/chat/bans.repository.ts';
 import { ChatRepository } from './modules/chat/chat.repository.ts';
 import { ChatService } from './modules/chat/chat.service.ts';
@@ -24,6 +28,8 @@ import { PresenceTracker } from './modules/presence/presence.ts';
 import { RadioService } from './modules/radio/radio.service.ts';
 import { TracksRepository } from './modules/radio/tracks.repository.ts';
 import { UsersRepository } from './modules/users/users.repository.ts';
+import { FeedbackService } from './modules/feedback/feedback.service.ts';
+import { createMailer, type Mailer } from './modules/feedback/mailer.ts';
 import { FakeWeatherProvider } from './modules/weather/fake.provider.ts';
 import { OpenMeteoProvider } from './modules/weather/open-meteo.provider.ts';
 import type { WeatherProvider } from './modules/weather/weather.provider.ts';
@@ -41,7 +47,17 @@ export interface App {
   close: () => Promise<void>;
 }
 
-export async function buildApp(config: Config, overrides: { weatherProvider?: WeatherProvider; authAttemptsPerMinute?: number } = {}): Promise<App> {
+export async function buildApp(
+  config: Config,
+  overrides: {
+    weatherProvider?: WeatherProvider;
+    authAttemptsPerMinute?: number;
+    /** used by tests to stand in for Google / X / Telegram */
+    socialFetch?: typeof fetch;
+    /** used by tests instead of a real mail server (null = e-mail off) */
+    mailer?: Mailer | null;
+  } = {},
+): Promise<App> {
   const http = Fastify({
     logger:
       config.NODE_ENV === 'test'
@@ -77,8 +93,21 @@ export async function buildApp(config: Config, overrides: { weatherProvider?: We
   const sessions = new SessionsRepository(db);
   const tracks = new TracksRepository(db);
   const auth = new AuthService(users, sessions);
+  const social = new SocialAuthService({
+    providers: configuredProviders(config),
+    identities: new IdentitiesRepository(db),
+    users,
+    auth,
+    publicUrl: config.PUBLIC_URL,
+    ...(overrides.socialFetch ? { fetchFn: overrides.socialFetch } : {}),
+  });
   const chat = new ChatService({ chat: new ChatRepository(db), bans: new BansRepository(db), users });
   const presence = new PresenceTracker();
+  const feedback = new FeedbackService({
+    db,
+    mailer: overrides.mailer !== undefined ? overrides.mailer : createMailer(config),
+    log: (msg, err) => http.log.error({ err }, msg),
+  });
   const weather = new WeatherService(
     overrides.weatherProvider ??
       (config.WEATHER_PROVIDER === 'fake' ? new FakeWeatherProvider() : new OpenMeteoProvider()),
@@ -91,15 +120,24 @@ export async function buildApp(config: Config, overrides: { weatherProvider?: We
 
   // --- HTTP controllers
   http.setErrorHandler((err, req, reply) => {
-    if (err instanceof AppError) return reply.code(err.status).send({ error: err.message });
+    if (err instanceof AppError) return reply.code(err.status).send(err.toJSON());
+    // Fastify's own errors (rate limit, broken JSON…) get a translatable code too
     const status = (err as { statusCode?: number }).statusCode;
-    if (status && status < 500) return reply.code(status).send({ error: (err as Error).message });
+    if (status === 429) return reply.code(429).send(new AppError(429, 'err.tooMany').toJSON());
+    if (status && status < 500) return reply.code(status).send(new AppError(status, 'err.badRequest').toJSON());
     req.log.error(err);
-    return reply.code(500).send({ error: 'Something went wrong on the server' });
+    return reply.code(500).send(new AppError(500, 'err.server').toJSON());
   });
   authRoutes(http, auth, {
     secureCookies: config.NODE_ENV === 'production',
     attemptsPerMinute: overrides.authAttemptsPerMinute ?? 10,
+  });
+  socialRoutes(http, social, auth, { secureCookies: config.NODE_ENV === 'production' });
+  // Flooding is limited inside FeedbackService (3 per 10 minutes per user, or per IP for guests).
+  http.post('/api/feedback', async (req) => {
+    const user = await auth.userFromToken(readSessionToken(http, req.headers.cookie));
+    await feedback.submit(user, req.body, req.ip);
+    return { ok: true };
   });
   apiRoutes(http, { weather, radio, tracks, users, defaultCity: config.DEFAULT_CITY, musicDir: config.musicDir });
 

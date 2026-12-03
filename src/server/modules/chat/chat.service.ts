@@ -1,5 +1,7 @@
-import { banSchema, chatTextSchema, firstIssue } from '../../../shared/validation.ts';
-import { ROLE_RANK, type ChatMessage, type PublicUser } from '../../../shared/types.ts';
+import { banSchema, chatSendSchema, firstIssue, unbanSchema } from '../../../shared/validation.ts';
+import { ROLE_RANK, canFormat, type ChatHistory, type ChatMessage, type PublicUser } from '../../../shared/types.ts';
+import { translate, type Key, type Params } from '../../../shared/i18n/index.ts';
+import type { StationId } from '../../../shared/stations.ts';
 import { badRequest, forbidden, notFound, tooManyRequests, unauthorized } from '../../errors.ts';
 import type { UsersRepository } from '../users/users.repository.ts';
 import type { BansRepository } from './bans.repository.ts';
@@ -27,36 +29,51 @@ export class ChatService {
     this.now = deps.now ?? Date.now;
   }
 
-  history(): Promise<ChatMessage[]> {
-    return this.chat.recent();
+  /** The latest messages of all six rooms, sent once when a browser connects. */
+  history(): Promise<ChatHistory> {
+    return this.chat.recentByRoom();
   }
 
-  async send(user: PublicUser | null, rawText: unknown): Promise<ChatMessage> {
-    if (!user) throw unauthorized('Log in to use the chat');
+  async send(user: PublicUser | null, input: unknown): Promise<ChatMessage> {
+    if (!user) throw unauthorized('err.loginToChat');
 
-    const parsed = chatTextSchema.safeParse(rawText);
+    const parsed = chatSendSchema.safeParse(input);
     if (!parsed.success) throw badRequest(firstIssue(parsed.error));
 
     const ban = await this.bans.findActive(user.id);
     if (ban) {
       const left = Math.max(1, Math.ceil((ban.expiresAt.getTime() - this.now()) / 60_000));
-      throw forbidden(`You are banned from the chat for ${formatDuration(left)} more. Reason: ${ban.reason}`);
+      throw forbidden('err.banned', { duration: left, reason: ban.reason });
     }
 
+    const { room, text, replyTo } = parsed.data;
+    if (replyTo !== undefined) {
+      const original = await this.chat.findById(replyTo); // null if missing or deleted
+      if (!original || original.room !== room) throw badRequest('err.replyGone');
+    }
+
+    // One flood limit across all rooms, so spam can't be spread over six rooms.
     this.checkRate(user.id);
+
+    // Formatting is a moderator/admin privilege. The role is read fresh from the
+    // database (a demoted moderator loses it at once) and stored with the message.
+    const fresh = await this.users.findById(user.id);
+    if (!fresh) throw unauthorized();
+
     // The text is stored exactly as typed. Making it safe for HTML is the
-    // browser's job (it renders with textContent, never innerHTML).
-    return this.chat.insert(user.id, parsed.data);
+    // browser's job: it builds elements from parsed data and text nodes,
+    // never from innerHTML.
+    return this.chat.insert(user.id, room, text, { replyTo: replyTo ?? null, formatted: canFormat(fresh.role) });
   }
 
   async delete(actor: PublicUser | null, messageId: unknown): Promise<number> {
     const mod = await this.requireModerator(actor);
-    if (typeof messageId !== 'number') throw badRequest('Bad message id');
+    if (typeof messageId !== 'number') throw badRequest();
 
     const message = await this.chat.findById(messageId);
-    if (!message) throw notFound('Message not found');
+    if (!message) throw notFound('err.messageNotFound');
     if (message.author && message.author.id !== mod.id && ROLE_RANK[message.author.role] >= ROLE_RANK[mod.role]) {
-      throw forbidden('You cannot delete messages of users with your role or higher');
+      throw forbidden('err.cannotDeleteHigher');
     }
     await this.chat.softDelete(messageId, mod.id);
     return messageId;
@@ -66,26 +83,34 @@ export class ChatService {
     const mod = await this.requireModerator(actor);
     const parsed = banSchema.safeParse(input);
     if (!parsed.success) throw badRequest(firstIssue(parsed.error));
-    const { userId, reason, minutes } = parsed.data;
+    const { userId, reason, minutes, room } = parsed.data;
 
     const target = await this.users.findById(userId);
-    if (!target) throw notFound('User not found');
-    if (target.id === mod.id) throw badRequest('You cannot ban yourself');
-    if (ROLE_RANK[target.role] >= ROLE_RANK[mod.role]) throw forbidden('You cannot ban users with your role or higher');
+    if (!target) throw notFound('err.userNotFound');
+    if (target.id === mod.id) throw badRequest('err.cannotBanSelf');
+    if (ROLE_RANK[target.role] >= ROLE_RANK[mod.role]) throw forbidden('err.cannotBanHigher');
 
     await this.bans.create({ userId, reason, minutes, createdBy: mod.id });
-    const notice = await this.chat.insert(null, `${target.login} was banned by ${mod.login} for ${formatMinutes(minutes)}. Reason: ${reason}`);
+    // The ban covers every room; the notice goes where the trouble was.
+    const notice = await this.systemMessage(room, 'sys.banned', { target: target.login, mod: mod.login, duration: minutes, reason });
     return { target: { id: target.id, login: target.login, role: target.role }, notice };
   }
 
-  async unban(actor: PublicUser | null, userId: unknown): Promise<{ target: PublicUser; notice: ChatMessage }> {
+  async unban(actor: PublicUser | null, input: unknown): Promise<{ target: PublicUser; notice: ChatMessage }> {
     const mod = await this.requireModerator(actor);
-    if (typeof userId !== 'number') throw badRequest('Bad user id');
+    const parsed = unbanSchema.safeParse(input);
+    if (!parsed.success) throw badRequest(firstIssue(parsed.error));
+    const { userId, room } = parsed.data;
     const target = await this.users.findById(userId);
-    if (!target) throw notFound('User not found');
-    if ((await this.bans.revokeActive(userId)) === 0) throw badRequest(`${target.login} is not banned`);
-    const notice = await this.chat.insert(null, `${target.login} was unbanned by ${mod.login}.`);
+    if (!target) throw notFound('err.userNotFound');
+    if ((await this.bans.revokeActive(userId)) === 0) throw badRequest('err.notBanned', { login: target.login });
+    const notice = await this.systemMessage(room, 'sys.unbanned', { target: target.login, mod: mod.login });
     return { target: { id: target.id, login: target.login, role: target.role }, notice };
+  }
+
+  /** A system message: stored with its code (for translation) and its English text. */
+  private systemMessage(room: StationId, code: Key, params: Params): Promise<ChatMessage> {
+    return this.chat.insert(null, room, translate('en', code, params), { system: { code, params } });
   }
 
   /**
@@ -95,30 +120,15 @@ export class ChatService {
   private async requireModerator(actor: PublicUser | null): Promise<PublicUser> {
     if (!actor) throw unauthorized();
     const fresh = await this.users.findById(actor.id);
-    if (!fresh || ROLE_RANK[fresh.role] < ROLE_RANK.moderator) throw forbidden('Only moderators can do that');
+    if (!fresh || ROLE_RANK[fresh.role] < ROLE_RANK.moderator) throw forbidden('err.modsOnly');
     return { id: fresh.id, login: fresh.login, role: fresh.role };
   }
 
   private checkRate(userId: number): void {
     const now = this.now();
     const recent = (this.sendTimes.get(userId) ?? []).filter((t) => now - t < RATE_WINDOW_MS);
-    if (recent.length >= RATE_MAX_MESSAGES) throw tooManyRequests('You are sending messages too fast');
+    if (recent.length >= RATE_MAX_MESSAGES) throw tooManyRequests('err.tooFast');
     recent.push(now);
     this.sendTimes.set(userId, recent);
   }
-}
-
-/** "45 minutes", "3 hours", "2 days" — rounded up, for "time left" messages. */
-export function formatDuration(minutes: number): string {
-  if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'}`;
-  const hours = Math.ceil(minutes / 60);
-  if (hours < 24) return `${hours} hour${hours === 1 ? '' : 's'}`;
-  const days = Math.ceil(minutes / (60 * 24));
-  return `${days} day${days === 1 ? '' : 's'}`;
-}
-
-export function formatMinutes(minutes: number): string {
-  if (minutes % (60 * 24) === 0) return `${minutes / (60 * 24)} day(s)`;
-  if (minutes % 60 === 0) return `${minutes / 60} hour(s)`;
-  return `${minutes} minute(s)`;
 }

@@ -1,8 +1,9 @@
 import { byId, h } from '../lib/dom.ts';
 import { clockIn } from '../lib/format.ts';
+import { t } from '../lib/i18n.ts';
 import { icon } from '../lib/icons.ts';
 import { store } from '../lib/store.ts';
-import { openPeopleDialog, openSettingsDialog } from './dialogs.ts';
+import { openFeedbackDialog, openPeopleDialog, openSettingsDialog } from './dialogs.ts';
 
 export function mountFooter(): void {
   const root = byId('footer');
@@ -12,12 +13,23 @@ export function mountFooter(): void {
   const online = h('span', {});
 
   root.append(
-    h('div', { class: 'footer__clock', title: 'Local time in the selected city' }, place, time, date),
+    h('div', { class: 'footer__clock', title: t('footer.localTimeTitle') }, place, time, date),
     h(
       'div',
       { class: 'footer__actions' },
       h('button', { class: 'btn btn--ghost btn--sm', onclick: () => void openPeopleDialog() }, icon('users', 'icon icon--sm'), online),
-      h('button', { class: 'btn btn--ghost btn--sm', onclick: openSettingsDialog }, icon('settings', 'icon icon--sm'), 'Settings'),
+      h(
+        'button',
+        { class: 'btn btn--ghost btn--sm footer__feedback', title: t('feedback.title'), onclick: openFeedbackDialog },
+        icon('message', 'icon icon--sm'),
+        h('span', { class: 'footer__label' }, t('footer.feedback')),
+      ),
+      h(
+        'button',
+        { class: 'btn btn--ghost btn--sm', title: t('footer.settings'), onclick: openSettingsDialog },
+        icon('settings', 'icon icon--sm'),
+        h('span', { class: 'footer__label' }, t('footer.settings')),
+      ),
     ),
   );
 
@@ -27,7 +39,7 @@ export function mountFooter(): void {
     // daylight-saving maths. (v1 added offsets by hand.)
     const zone = w?.location.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
     const c = clockIn(zone);
-    place.textContent = w ? `${w.location.name}` : 'Local time';
+    place.textContent = w ? w.location.name : t('footer.localTime');
     time.textContent = c.time;
     date.textContent = c.date;
   };
@@ -35,6 +47,6 @@ export function mountFooter(): void {
   setInterval(tick, 1000);
 
   store.watch(['presence'], ({ presence }) => {
-    online.textContent = `${presence.online.length} online · ${presence.guests} guest${presence.guests === 1 ? '' : 's'}`;
+    online.textContent = `${t('footer.online', { count: presence.online.length })} · ${t('footer.guests', { count: presence.guests })}`;
   });
 }

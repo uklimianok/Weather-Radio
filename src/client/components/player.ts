@@ -5,11 +5,12 @@
 // that position honest while playing. Everyone on a station hears the same
 // second of the same song — like real radio.
 
-import { STATIONS, stationTitle, type StationId } from '../../shared/stations.ts';
+import { STATIONS, weatherKind, type StationId } from '../../shared/stations.ts';
 import type { NowPlaying } from '../../shared/types.ts';
 import { serverNow, syncClock } from '../lib/clock.ts';
 import { byId, clear, h } from '../lib/dom.ts';
 import { mmss } from '../lib/format.ts';
+import { lang, t } from '../lib/i18n.ts';
 import { icon } from '../lib/icons.ts';
 import { socket } from '../lib/socket.ts';
 import { store } from '../lib/store.ts';
@@ -31,7 +32,7 @@ export function mountPlayer(): void {
 
   // ------------------------------------------------------------ elements
   const stationName = h('span', { class: 'player__station' });
-  const autoToggle = h('button', { class: 'switch', role: 'switch', title: 'Pick the station from the weather' }, h('span', { class: 'switch__knob' }), 'Auto');
+  const autoToggle = h('button', { class: 'switch', role: 'switch', title: t('player.autoTitle') }, h('span', { class: 'switch__knob' }), t('player.auto'));
   const art = h('div', { class: 'art' });
   const title = h('div', { class: 'now__title' });
   const artist = h('div', { class: 'now__artist' });
@@ -39,20 +40,21 @@ export function mountPlayer(): void {
   const bar = h('div', { class: 'progress__fill' });
   const elapsed = h('span', {});
   const total = h('span', {});
-  const playBtn = h('button', { class: 'play', 'aria-label': 'Play' });
-  const volume = h('input', { type: 'range', min: 0, max: 1, step: 0.01, class: 'volume', 'aria-label': 'Volume' });
+  const playBtn = h('button', { class: 'play', 'aria-label': t('player.play') });
+  const volume = h('input', { type: 'range', min: 0, max: 1, step: 0.01, class: 'volume', 'aria-label': t('player.volume') });
   volume.value = String(audio.volume);
-  const historyBtn = h('button', { class: 'btn btn--ghost btn--sm', onclick: () => tuned && openHistoryDialog(tuned) }, icon('history', 'icon icon--sm'), 'Recently played');
+  const historyBtn = h('button', { class: 'btn btn--ghost btn--sm', onclick: () => tuned && openHistoryDialog(tuned) }, icon('history', 'icon icon--sm'), t('player.recent'));
   const stationsGrid = h('div', { class: 'stations' });
   const stationButtons = new Map<StationId, { btn: HTMLButtonElement; count: HTMLElement }>();
 
   for (const s of STATIONS) {
-    const count = h('span', { class: 'station__count', title: 'Listeners' });
+    const count = h('span', { class: 'station__count', title: t('player.listeners') });
     const btn = h(
       'button',
-      { class: `station station--${s.id}`, onclick: () => pickStation(s.id) },
+      // data-badge: the "weather" label on the suggested station (CSS shows it)
+      { class: `station station--${s.id}`, 'data-badge': t('player.weatherBadge'), onclick: () => pickStation(s.id) },
       icon(s.id, 'icon icon--lg'),
-      h('span', { class: 'station__title' }, s.title),
+      h('span', { class: 'station__title' }, t(`station.${s.id}`)),
       count,
     );
     stationButtons.set(s.id, { btn, count });
@@ -60,12 +62,12 @@ export function mountPlayer(): void {
   }
 
   root.append(
-    h('div', { class: 'player__head' }, h('h2', {}, h('span', { class: 'live-dot' }), 'On air'), stationName, autoToggle),
+    h('div', { class: 'player__head' }, h('h2', {}, h('span', { class: 'live-dot' }), t('player.onAir')), stationName, autoToggle),
     h('div', { class: 'now' }, art, h('div', { class: 'now__text' }, title, artist)),
-    h('div', { class: 'progress' }, h('div', { class: 'progress__track' }, bar), h('div', { class: 'progress__times' }, elapsed, h('span', { class: 'pill' }, 'LIVE'), total)),
+    h('div', { class: 'progress' }, h('div', { class: 'progress__track' }, bar), h('div', { class: 'progress__times' }, elapsed, h('span', { class: 'pill' }, t('player.live')), total)),
     h('div', { class: 'controls' }, playBtn, h('label', { class: 'volume-wrap' }, icon('volume', 'icon icon--sm'), volume), historyBtn),
     hint,
-    h('h3', { class: 'section-title' }, 'Stations'),
+    h('h3', { class: 'section-title' }, t('player.stations')),
     stationsGrid,
   );
 
@@ -138,15 +140,15 @@ export function mountPlayer(): void {
     const { settings, weather } = store.get();
     const track = np?.track ?? null;
 
-    stationName.textContent = tuned ? stationTitle(tuned) : '';
+    stationName.textContent = tuned ? t(`station.${tuned}`) : '';
     autoToggle.setAttribute('aria-checked', String(settings.autoMode));
     autoToggle.classList.toggle('switch--on', settings.autoMode);
 
     clear(art);
     art.append(icon(tuned ?? 'sun', 'icon icon--art'));
-    title.textContent = track ? track.title : 'Silence…';
-    if (track?.explicit) title.append(' ', h('span', { class: 'badge badge--explicit', title: 'Explicit' }, 'E'));
-    artist.textContent = track ? track.artist : tuned ? 'No music on this station yet' : 'Tuning in…';
+    title.textContent = track ? track.title : t('player.silence');
+    if (track?.explicit) title.append(' ', h('span', { class: 'badge badge--explicit', title: t('player.explicit') }, 'E'));
+    artist.textContent = track ? track.artist : tuned ? t('player.noMusic') : t('player.tuning');
     total.textContent = track ? mmss(track.durationSec) : '0:00';
 
     for (const [id, { btn }] of stationButtons) {
@@ -155,11 +157,16 @@ export function mountPlayer(): void {
     }
 
     if (tuned && !track) {
-      hint.textContent = 'Put audio files into music/<station> and run "npm run music scan".';
+      hint.textContent = t('player.addMusic');
     } else if (settings.autoMode && weather && tuned && weather.station !== tuned) {
-      hint.textContent = `The weather changed — switching to ${stationTitle(weather.station)} after this song.`;
+      hint.textContent = t('player.switchAfter', { station: t(`station.${weather.station}`) });
     } else if (settings.autoMode && weather) {
-      hint.textContent = `Auto: playing ${stationTitle(weather.station)} for ${weather.current.description.toLowerCase()} in ${weather.location.name}.`;
+      hint.textContent = t('player.autoPlaying', {
+        station: t(`station.${weather.station}`),
+        // "for rain in Poznań" — but German nouns keep their capital letter
+        weather: lang === 'de' ? t(`wx.${weatherKind(weather.current.weatherCode)}`) : t(`wx.${weatherKind(weather.current.weatherCode)}`).toLocaleLowerCase(lang),
+        city: weather.location.name,
+      });
     } else {
       hint.textContent = '';
     }
@@ -169,7 +176,7 @@ export function mountPlayer(): void {
   function renderPlayButton(): void {
     clear(playBtn);
     playBtn.append(icon(wantSound ? 'pause' : 'play', 'icon icon--lg'));
-    playBtn.setAttribute('aria-label', wantSound ? 'Pause' : 'Play');
+    playBtn.setAttribute('aria-label', wantSound ? t('player.pause') : t('player.play'));
     root.classList.toggle('player--playing', wantSound && !!np?.track);
   }
 
@@ -185,7 +192,7 @@ export function mountPlayer(): void {
     navigator.mediaSession.metadata = new MediaMetadata({
       title: np.track.title,
       artist: np.track.artist,
-      album: `Weather Radio · ${stationTitle(tuned)}`,
+      album: `Weather Radio · ${t(`station.${tuned}`)}`,
     });
   }
 
@@ -202,7 +209,7 @@ export function mountPlayer(): void {
     store.updateSettings({ volume: audio.volume });
   });
   audio.addEventListener('error', () => {
-    if (wantSound && audio.getAttribute('src')) toast('Could not load this track', 'error');
+    if (wantSound && audio.getAttribute('src')) toast(t('player.loadError'), 'error');
   });
 
   socket.on('radio:nowPlaying', (next) => {

@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { estimateOffset } from '../../src/client/lib/clock.ts';
 import { compass, formatPressure, formatTemp, formatWind, mmss } from '../../src/client/lib/format.ts';
 import { loadConfig } from '../../src/server/config.ts';
-import { formatDuration, formatMinutes } from '../../src/server/modules/chat/chat.service.ts';
 import { PresenceTracker } from '../../src/server/modules/presence/presence.ts';
 import { guessFromFileName, stationsForPath } from '../../src/server/modules/radio/music-library.ts';
 import { OpenMeteoProvider } from '../../src/server/modules/weather/open-meteo.provider.ts';
@@ -87,10 +86,6 @@ describe('formatting', () => {
     expect(compass(225)).toBe('SW');
     expect(compass(-10)).toBe('N');
     expect(mmss(125.9)).toBe('2:05');
-    expect(formatMinutes(60 * 24 * 7)).toBe('7 day(s)');
-    expect(formatDuration(1)).toBe('1 minute');
-    expect(formatDuration(61)).toBe('2 hours');
-    expect(formatDuration(60 * 24 * 3 - 5)).toBe('3 days');
   });
 
   it('estimates the clock offset from a round trip', () => {

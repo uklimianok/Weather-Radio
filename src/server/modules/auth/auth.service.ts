@@ -38,15 +38,15 @@ export class AuthService {
     const { login, email, password } = parsed.data;
 
     // Friendly messages for the common case...
-    if (await this.users.existsLogin(login)) throw conflict('This login is already taken');
-    if (await this.users.existsEmail(email)) throw conflict('This e-mail is already registered');
+    if (await this.users.existsLogin(login)) throw conflict('err.loginTaken');
+    if (await this.users.existsEmail(email)) throw conflict('err.emailTaken');
 
     // ...and the unique indexes catch the rare race between two sign-ups.
     let user: PublicUser;
     try {
       user = await this.users.create({ login, email, passwordHash: await hash(password) });
     } catch (err) {
-      if ((err as { code?: string }).code === '23505') throw conflict('Login or e-mail is already taken');
+      if ((err as { code?: string }).code === '23505') throw conflict('err.loginOrEmailTaken');
       throw err;
     }
     return this.startSession(user);
@@ -57,9 +57,11 @@ export class AuthService {
     if (!parsed.success) throw badRequest(firstIssue(parsed.error));
 
     const row = await this.users.findByLoginOrEmail(parsed.data.login);
+    // Accounts made with Google/X/Telegram have no password: they always fail here,
+    // after the same amount of work as a wrong password.
     const passwordOk = await verify(row?.passwordHash ?? (await DUMMY_HASH_PROMISE), parsed.data.password);
-    // One message for both cases, so nobody can probe which logins exist.
-    if (!row || !passwordOk) throw unauthorized('Wrong login or password');
+    // One message for every case, so nobody can probe which logins exist.
+    if (!row || !row.passwordHash || !passwordOk) throw unauthorized('err.wrongCredentials');
 
     return this.startSession({ id: row.id, login: row.login, role: row.role });
   }
@@ -73,7 +75,8 @@ export class AuthService {
     return this.sessions.findUser(hashToken(token));
   }
 
-  private async startSession(user: PublicUser): Promise<LoginResult> {
+  /** Logs a user in (used by password login, registration and social sign-in). */
+  async startSession(user: PublicUser): Promise<LoginResult> {
     const token = crypto.randomBytes(32).toString('base64url');
     const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
     await this.sessions.create(hashToken(token), user.id, expiresAt);
